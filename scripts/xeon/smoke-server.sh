@@ -8,7 +8,7 @@ threads=${2:-12}
 port=${PORT:-8080}
 [[ $threads =~ ^[1-9][0-9]*$ && -r $model ]] || exit 2
 nice -n 15 llama-server -m "$model" -ngl 0 -c 4096 -np 1 -b 128 -ub 64 \
-    -t "$threads" -tb "$threads" --numa distribute --threads-http 2 \
+    -t "$threads" -tb "$threads" --numa distribute --no-mmap --threads-http 2 \
     --host 127.0.0.1 --port "$port" --jinja --reasoning off >&2 &
 child=$!
 cleanup() {

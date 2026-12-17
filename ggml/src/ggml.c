@@ -15,6 +15,9 @@
 #include "ggml-moe-prefetch.h"
 #include "iqk/iqk_quantize.h"
 #include "iqk/iqk_cpu_ops.h"
+#ifdef GGML_SANDYBRIDGE
+#include "iqk/iqk_sandybridge.h"
+#endif
 #if GGML_USE_IQK_MULMAT
 #include "iqk/iqk_mul_mat.h"
 #include "iqk/iqk_config.h"
@@ -894,7 +897,11 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .to_float                 = (ggml_to_float_t) dequantize_row_q8_0,
         .from_float               = quantize_row_q8_0,
         .from_float_ref           = (ggml_from_float_t) quantize_row_q8_0_ref,
+#if defined(GGML_SANDYBRIDGE) && !defined(GGML_SNB_REFERENCE)
+        .vec_dot                  = ggml_vec_dot_q8_0_snb,
+#else
         .vec_dot                  = ggml_vec_dot_q8_0_q8_0,
+#endif
         .vec_dot_type             = GGML_Q8_0_VEC_DOT_TYPE,
 #if defined (__ARM_FEATURE_MATMUL_INT8)
         .nrows                    = 2,
@@ -5402,6 +5409,15 @@ void ggml_numa_init(enum ggml_numa_strategy numa_flag) {
 bool ggml_is_numa(void) {
     return g_state.numa.n_nodes > 1;
 }
+
+#ifdef GGML_SANDYBRIDGE
+int ggml_snb_loader_cpu(int node) {
+    const struct ggml_numa_nodes * ns = &g_state.numa;
+    if (ns->numa_strategy != GGML_NUMA_STRATEGY_DISTRIBUTE || ns->n_nodes != 2 ||
+        !ns->nodes[0].n_cpus || !ns->nodes[1].n_cpus || node < 0 || node > 1) return -1;
+    return ns->nodes[node].cpus[0];
+}
+#endif
 
 #ifdef GGML_NUMA_SHARD
 int ggml_numa_node_count(void) {
@@ -31284,6 +31300,14 @@ static void set_numa_thread_affinity(int thread_n, int n_threads) {
     switch(g_state.numa.numa_strategy) {
         case GGML_NUMA_STRATEGY_DISTRIBUTE:
             // run thread on node_num thread_n / (threads per node)
+#ifdef GGML_SANDYBRIDGE
+            // Dense GEMV assigns contiguous rows to each worker. Keep each
+            // half of the team on the node that prefaulted those rows.
+            if (ggml_snb_loader_cpu(0) >= 0 && n_threads > 1 && n_threads % 2 == 0) {
+                node_num = thread_n >= n_threads/2;
+                break;
+            }
+#endif
             node_num = thread_n % g_state.numa.n_nodes;
             break;
         case GGML_NUMA_STRATEGY_ISOLATE:

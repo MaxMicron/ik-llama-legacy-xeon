@@ -280,6 +280,8 @@ void benchmark() {
     quantize_row_q8_K(in.data(), y.data(), n*rows);
     const auto q4 = ggml_internal_get_type_traits(GGML_TYPE_Q4_K).vec_dot;
     require(q4 == ggml_vec_dot_q4_K_snb, "run --bench on the optimized build");
+    std::vector<block_q8_0> q8(n*rows/QK8_0);
+    quantize_row_q8_0_ref(in.data(), q8.data(), n*rows);
     float sum = 0;
     auto timed = [&](auto op) {
         const auto start = std::chrono::steady_clock::now();
@@ -287,7 +289,12 @@ void benchmark() {
         const auto end = std::chrono::steady_clock::now();
         return std::chrono::duration<double, std::nano>(end-start).count()/iters;
     };
-    std::array<double, rounds> a, b, c, e;
+    std::array<double, rounds> a, b, c, e, f0, f1;
+    const auto vec8 = [&](ggml_vec_dot_t f, int i) {
+        float s;
+        f(n, &s, 0, q8.data()+i*(n/QK8_0), 0, q8.data(), 0, 1);
+        sum += s;
+    };
     const auto vec = [&](ggml_vec_dot_t f, int i) {
         float s;
         f(n, &s, 0, x.data()+i*(n/QK_K), 0, y.data()+i*(n/QK_K), 0, 1);
@@ -299,17 +306,20 @@ void benchmark() {
             if ((r+t)%2 == 0) {
                 a[j] = timed([&](int i) { iqk_quantize_row_q8_K(in.data()+i*n, y.data()+i*(n/QK_K), n); });
                 c[j] = timed([&](int i) { vec(ggml_vec_dot_q4_K_q8_K, i); });
+                f0[j] = timed([&](int i) { vec8(ggml_vec_dot_q8_0_q8_0, i); });
             } else {
                 b[j] = timed([&](int i) { quantize_row_q8_K(in.data()+i*n, y.data()+i*(n/QK_K), n); });
                 e[j] = timed([&](int i) { vec(q4, i); });
+                f1[j] = timed([&](int i) { vec8(ggml_vec_dot_q8_0_snb, i); });
             }
         }
     }
-    for (auto * set : {&a, &b, &c, &e}) std::sort(set->begin(), set->end());
+    for (auto * set : {&a, &b, &c, &e, &f0, &f1}) std::sort(set->begin(), set->end());
     const int m = rounds/2;
     std::printf("single-thread, %d values, %d rows, median of %d x %d calls, checksum %g\n", n, rows, rounds, iters, sum);
     std::printf("Q8_K quant ns/row: scalar %.2f, AVX1 %.2f, ratio %.3f\n", a[m], b[m], a[m]/b[m]);
     std::printf("Q4_K x Q8_K ns/row: original AVX %.2f, AVX1 %.2f, ratio %.3f\n", c[m], e[m], c[m]/e[m]);
+    std::printf("Q8_0 x Q8_0 ns/row: original AVX %.2f, AVX1 %.2f, ratio %.3f\n", f0[m], f1[m], f0[m]/f1[m]);
 }
 } // namespace
 
@@ -320,11 +330,13 @@ int main(int argc, char ** argv) {
     require(!iqk_snb_weight_supported(GGML_TYPE_IQ4_KT) &&
             !iqk_snb_weight_supported(GGML_TYPE_Q4_K_R4), "unsupported weight layout");
     short_blocks();
+    require(ggml_snb_loader_cpu(0) == -1 && ggml_snb_loader_cpu(2) == -1, "no NUMA policy");
     for (auto type : {GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K,
                       GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_F16,
                       GGML_TYPE_BF16, GGML_TYPE_IQ4_NL, GGML_TYPE_Q4_1, GGML_TYPE_Q5_0, GGML_TYPE_Q5_1}) {
         for (int n : {256, 768, 2048}) quant(type, n);
         if (type == GGML_TYPE_IQ4_NL) quant(type, 128);
+        if (type == GGML_TYPE_Q8_0) quant(type, 96);
         if (type == GGML_TYPE_BF16) quant(type, 8192);
         std::printf("%s: dense, routed and fused passed\n", ggml_type_name(type));
     }

@@ -20,9 +20,17 @@ pp=${PP:-64}
 tg=${TG:-32}
 reps=${REPS:-3}
 fa=${FA:-1}
-mmap=${MMAP:-1}
+mmap=${MMAP:-0}
 wait_policy=${OMP_WAIT_POLICY:-PASSIVE}
 [[ $wait_policy == PASSIVE || $wait_policy == ACTIVE ]] || fail "OMP_WAIT_POLICY must be PASSIVE or ACTIVE"
+spin=${GOMP_SPINCOUNT:-30000}
+[[ $spin =~ ^[0-9]+$ ]] || fail "GOMP_SPINCOUNT must be a nonnegative integer"
+wait_args=(--env "OMP_WAIT_POLICY=$wait_policy" --env "GOMP_SPINCOUNT=$spin")
+if [[ $wait_policy == ACTIVE && -z ${GOMP_SPINCOUNT:-} ]]; then
+    # Remove the image's bounded spin count when testing libgomp's ACTIVE policy.
+    wait_args=(--env OMP_WAIT_POLICY=ACTIVE --env GOMP_SPINCOUNT)
+    spin=runtime-default
+fi
 read -ra cases <<< "${CASES:-socket pinned distribute}"
 for value in "$pp" "$tg" "$reps"; do
     [[ $value =~ ^[1-9][0-9]*$ ]] || fail "PP, TG and REPS must be positive integers"
@@ -66,7 +74,7 @@ if [[ " ${cases[*]} " == *" distribute "* ]] && (( ${#nodes[@]} < 2 )); then
 fi
 id=$(docker image inspect -f '{{.Id}}' "$image")
 mkdir -- "$out"
-printf 'omp_wait_policy=%s\n' "$wait_policy" > "$out/config.txt"
+printf 'omp_wait_policy=%s\ngomp_spincount=%s\n' "$wait_policy" "$spin" > "$out/config.txt"
 printf 'image=%s\nid=%s\nmodel=%s\nallowed=%s\npp=%d tg=%d reps=%d fa=%d mmap=%d\n' \
     "$image" "$id" "${model##*/}" "$allowed" "$pp" "$tg" "$reps" "$fa" "$mmap" >> "$out/config.txt"
 printf '%s\n' "$topology" > "$out/cpu-core-node.txt"
@@ -85,7 +93,7 @@ for name in "${cases[@]}"; do
     [[ ! -e $json ]] || fail "duplicate case $name"
     printf 'Running %s on CPUs %s\n' "$name" "$mask"
     docker run --rm --pull never --network none --read-only --cap-drop ALL \
-        --env "OMP_WAIT_POLICY=$wait_policy" \
+        "${wait_args[@]}" \
         --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
         --cpuset-cpus "$mask" --cpu-shares 128 --memory "${MEMORY:-80g}" \
         --mount "type=bind,src=$dir,dst=/models,readonly" \

@@ -2,6 +2,11 @@
 #pragma once
 #include "ggml.h"
 
+#ifdef __cplusplus
+extern "C"
+#endif
+GGML_API int ggml_snb_loader_cpu(int node);
+
 // Only advertise layouts with an ordinary row dot. Some other vec_dot
 // pointers are IQK trampolines that cannot run on AVX1.
 static inline bool iqk_snb_weight_supported(enum ggml_type type) {

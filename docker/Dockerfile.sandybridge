@@ -27,9 +27,11 @@ LABEL org.opencontainers.image.source="https://github.com/MaxMicron/ik-llama-leg
       org.opencontainers.image.revision=$IK_XEON_REVISION \
       org.maxmicron.sandybridge.reference=$REFERENCE \
       org.opencontainers.image.licenses="MIT"
-ENV HOME=/tmp OMP_WAIT_POLICY=PASSIVE
+# Allow short graph barriers to complete without a sleep/wake cycle. Bound
+# spinning to let workers sleep promptly between inference requests.
+ENV HOME=/tmp OMP_WAIT_POLICY=PASSIVE GOMP_SPINCOUNT=30000
 WORKDIR /tmp
 USER 99:100
 EXPOSE 8080
 ENTRYPOINT ["llama-server"]
-CMD ["-m", "/models/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", "-ngl", "0", "-c", "4096", "-np", "1", "-b", "128", "-ub", "64", "-t", "12", "-tb", "12", "--numa", "distribute", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["-m", "/models/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", "-ngl", "0", "-c", "4096", "-np", "1", "-b", "128", "-ub", "64", "-t", "12", "-tb", "12", "--numa", "distribute", "--no-mmap", "--jinja", "--reasoning", "off", "--threads-http", "2", "--host", "0.0.0.0", "--port", "8080"]

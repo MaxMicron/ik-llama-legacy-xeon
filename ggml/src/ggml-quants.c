@@ -5837,6 +5837,33 @@ void ggml_vec_dot_q6_0_q8_0(int n, float * restrict s, size_t bs, const void * r
     *s = 0;
 }
 
+#ifdef GGML_SANDYBRIDGE
+// Each Q8_0 block is 34 bytes. Two unaligned XMM loads avoid the split
+// 32-byte loads and lane extraction of the original AVX dot. Accumulate
+// each half in int32 before combining, since four products can exceed int16.
+void ggml_vec_dot_q8_0_snb(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx,
+                          const void * restrict vy, size_t by, int nrc) {
+    assert(n % QK8_0 == 0 && nrc == 1);
+    UNUSED(nrc); UNUSED(bs); UNUSED(bx); UNUSED(by);
+    const block_q8_0 * x = vx, * y = vy;
+    const __m128i ones = _mm_set1_epi16(1);
+    __m128 acc = _mm_setzero_ps();
+    for (int i = 0; i < n/QK8_0; ++i) {
+        const __m128i xl = _mm_loadu_si128((const __m128i *)x[i].qs);
+        const __m128i xh = _mm_loadu_si128((const __m128i *)(x[i].qs+16));
+        const __m128i yl = _mm_loadu_si128((const __m128i *)y[i].qs);
+        const __m128i yh = _mm_loadu_si128((const __m128i *)(y[i].qs+16));
+        const __m128i a = _mm_maddubs_epi16(_mm_abs_epi8(xl), _mm_sign_epi8(yl, xl));
+        const __m128i b = _mm_maddubs_epi16(_mm_abs_epi8(xh), _mm_sign_epi8(yh, xh));
+        const __m128i q = _mm_add_epi32(_mm_madd_epi16(a, ones), _mm_madd_epi16(b, ones));
+        const __m128 d = _mm_set1_ps(GGML_FP16_TO_FP32(x[i].d)*GGML_FP16_TO_FP32(y[i].d));
+        acc = _mm_add_ps(acc, _mm_mul_ps(_mm_cvtepi32_ps(q), d));
+    }
+    acc = _mm_add_ps(acc, _mm_movehl_ps(acc, acc));
+    *s = _mm_cvtss_f32(_mm_add_ss(acc, _mm_movehdup_ps(acc)));
+}
+#endif
+
 void ggml_vec_dot_q8_0_q8_0(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
 #if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");

@@ -8,6 +8,11 @@
 #include "ggml-cpp.h"
 #include "ggml-quants.h"
 #include "iqk/iqk_quantize.h"
+#ifdef GGML_SANDYBRIDGE
+#include "iqk/iqk_sandybridge.h"
+#include <sched.h>
+#include <sys/mman.h>
+#endif
 
 #ifdef GGML_USE_CUDA
 #  include "ggml-cuda.h"
@@ -1799,6 +1804,50 @@ bool llama_model_loader::load_all_data(
     // O_DIRECT path (see load_tensor). Opt-in: LLAMA_LOAD_DIRECT=1 turns it on. It bypasses the page
     // cache, so repeated loads of the same model always read from disk (bad for slow drives).
     const bool direct_io = getenv("LLAMA_LOAD_DIRECT") && atoi(getenv("LLAMA_LOAD_DIRECT")) != 0;
+#if defined(GGML_SANDYBRIDGE) && defined(MADV_POPULATE_WRITE)
+    // Under --no-mmap --numa distribute, establish first touch on the two
+    // halves of dense weights before the ordinary loader pool copies them.
+    // This needs no mbind privileges and does not alter file-backed pages.
+    // Experts are dynamically scheduled and the PLE table is indexed by ID.
+    if (!use_mmap && !direct_io && !lmlocks && ggml_snb_loader_cpu(0) >= 0) {
+        const long page_size = sysconf(_SC_PAGESIZE);
+        auto prefault = [&](int node) -> size_t {
+            const int cpu = ggml_snb_loader_cpu(node);
+            cpu_set_t allowed;
+            if (page_size <= 0 || cpu < 0 || cpu >= CPU_SETSIZE ||
+                sched_getaffinity(0, sizeof(allowed), &allowed) || !CPU_ISSET(cpu, &allowed)) return 0;
+            CPU_ZERO(&allowed);
+            CPU_SET(cpu, &allowed);
+            if (sched_setaffinity(0, sizeof(allowed), &allowed)) return 0;
+            const uintptr_t page = (uintptr_t) page_size;
+            size_t total = 0;
+            for (auto * t = ggml_get_first_tensor(ctx); t; t = ggml_get_next_tensor(ctx, t)) {
+                if (!t->buffer || !t->data || t->view_src || t->ne[2] != 1 || t->ne[3] != 1 ||
+                    t->ne[1] < 2 || !ggml_backend_buffer_is_host(t->buffer) || !ggml_is_contiguous(t) ||
+                    ggml_nbytes(t) < (256u << 10) || !strcmp(t->name, "per_layer_token_embd.weight")) continue;
+                const uintptr_t start = (uintptr_t) t->data;
+                const uintptr_t mid = start + (t->ne[1]/2)*t->nb[1];
+                // Only fault whole pages inside the tensor and our half.
+                const uintptr_t lo = ((node ? mid : start) + page-1)/page*page;
+                const uintptr_t hi = (node ? start + ggml_nbytes(t) : mid)/page*page;
+                if (hi <= lo) continue;
+                if (madvise((void *)lo, hi-lo, MADV_POPULATE_WRITE) != 0) break;
+                total += hi-lo;
+            }
+            return total;
+        };
+        // Only these short-lived loader threads change their affinity.
+        try {
+            auto left  = std::async(std::launch::async, prefault, 0);
+            auto right = std::async(std::launch::async, prefault, 1);
+            const size_t bytes0 = left.get(), bytes1 = right.get();
+            LLAMA_LOG_INFO("%s: Sandy Bridge dense prefault on nodes 0/1: %.1f / %.1f MiB\n",
+                    __func__, bytes0/1048576., bytes1/1048576.);
+        } catch (const std::system_error & e) {
+            LLAMA_LOG_WARN("%s: skipping NUMA prefault: %s\n", __func__, e.what());
+        }
+    }
+#endif
     std::atomic<size_t> n_direct_bytes{0};
     // Reads n_size bytes at file offset offs into dst through a 64 MiB bounce buffer (dst and offs rarely
     // share the 512-byte alignment O_DIRECT needs). Returns false if the file cannot be opened with
