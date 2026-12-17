@@ -1,4 +1,14 @@
-# ik_llama.cpp: llama.cpp fork with better CPU performance
+# ik-llama-legacy-xeon
+
+This fork adds an opt-in Linux CPU backend for dual **Xeon E5-2667 (Sandy Bridge)** systems. It targets Qwen4-35B-A3B Q4_K_M on an HP DL380p Gen8 with two NUMA nodes and 192 GB of DDR3. The build uses AVX1, SSSE3 and SSE4.1 with software FP16 conversion. It requires no AVX2, FMA or F16C.
+
+Start with the [Unraid Docker guide, tests and performance notes](docs/sandybridge.md). For a native build, run `scripts/xeon/build-test.sh` or configure CMake with `-DLLAMA_SANDYBRIDGE=ON`. The default upstream build still targets newer processors. Use standard GGUF files and leave runtime repacking off.
+
+Based on [Iwan Kawrakow and contributors' ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) and [ggml](https://github.com/ggml-org/ggml). The original [MIT license](LICENSE) and [author list](AUTHORS) remain intact. Report issues specific to this profile in this fork.
+
+## Upstream ik_llama.cpp documentation
+
+The hardware recommendations below describe the upstream backends. Use the linked Sandy Bridge instructions for this fork's AVX1 build.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
