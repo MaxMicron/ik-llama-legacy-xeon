@@ -1,0 +1,687 @@
+{
+  "date": "2026-12-17",
+  "host": {
+    "model": "HP ProLiant DL380p Gen8",
+    "cpu": "Intel Xeon E5-2667 0 @ 2.90GHz",
+    "sockets": 2,
+    "cores_per_socket": 6,
+    "logical_cpus": 24,
+    "numa_nodes": 2,
+    "installed_ddr3_gb": 192,
+    "os": "Unraid 7.4.0",
+    "kernel": "6.18.60-Unraid",
+    "docker": "29.8.2",
+    "numa_balancing": true
+  },
+  "model": {
+    "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+    "revision": "3491e7cd686ae33d406931faf76db98fc6cb9c06",
+    "variant": "Q4_K_M",
+    "sha256_verified_shards": 3,
+    "tensor_bytes": 32886833664,
+    "weights": 55518065792
+  },
+  "methodology": {
+    "runner": "scripts/xeon/bench-unraid.sh",
+    "case_cpus": {
+      "socket": "0-5",
+      "pinned": "0-11",
+      "distribute": "0-11",
+      "smt": "0-23"
+    },
+    "nice": 15,
+    "cpu_shares": 128,
+    "memory_limit_gib": 80,
+    "kv": "f16",
+    "warmup": true,
+    "sweep_memory": true,
+    "units": {
+      "samples_ns": "wall time per repetition in ns",
+      "samples_ts": "tokens per second, rounded by llama-bench",
+      "avg_ts": "mean tokens per second",
+      "stddev_ts": "sample standard deviation in tokens per second",
+      "rss_hwm_mib": "process high-water mark in MiB"
+    }
+  },
+  "code": "2ad6b63eb98600435fd738fec36bcbdfe5adda5b",
+  "optimized": {
+    "image": "ik-llama-legacy-xeon:2ad6b63",
+    "omp_wait_policy": "PASSIVE",
+    "gomp_spincount": 30000,
+    "results": [
+      {
+        "case": "distribute",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 12,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "pp64",
+        "avg_ts": 24.401427,
+        "stddev_ts": 1.195648,
+        "rss_hwm_mib": 31557.1,
+        "samples_ns": [2763259513, 2505219376, 2612611363],
+        "samples_ts": [23.1611, 25.5467, 24.4966]
+      },
+      {
+        "case": "distribute",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 12,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "tg32",
+        "avg_ts": 2.846813,
+        "stddev_ts": 0.097746,
+        "rss_hwm_mib": 31557.3,
+        "samples_ns": [11490339942, 11444955390, 10812637015],
+        "samples_ts": [2.78495, 2.79599, 2.9595]
+      },
+      {
+        "case": "pinned",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 12,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "pp64",
+        "avg_ts": 24.461368,
+        "stddev_ts": 1.001825,
+        "rss_hwm_mib": 31558,
+        "samples_ns": [2558631128, 2553282563, 2746197022],
+        "samples_ts": [25.0134, 25.0658, 23.305]
+      },
+      {
+        "case": "pinned",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 12,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "tg32",
+        "avg_ts": 2.8066,
+        "stddev_ts": 0.251356,
+        "rss_hwm_mib": 31558,
+        "samples_ns": [12551921594, 11352727423, 10486010659],
+        "samples_ts": [2.54941, 2.81871, 3.05168]
+      },
+      {
+        "case": "socket",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 6,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "pp64",
+        "avg_ts": 14.097463,
+        "stddev_ts": 0.05782,
+        "rss_hwm_mib": 31558.2,
+        "samples_ns": [4519426299, 4544432309, 4555765783],
+        "samples_ts": [14.1611, 14.0832, 14.0481]
+      },
+      {
+        "case": "socket",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 6,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "tg32",
+        "avg_ts": 2.252139,
+        "stddev_ts": 0.000132,
+        "rss_hwm_mib": 31558.2,
+        "samples_ns": [14208832717, 14207826781, 14209485850],
+        "samples_ts": [2.25212, 2.25228, 2.25202]
+      }
+    ]
+  },
+  "reference": {
+    "image": "ik-llama-legacy-xeon:2ad6b63-ref",
+    "omp_wait_policy": "PASSIVE",
+    "gomp_spincount": 30000,
+    "results": [
+      {
+        "case": "distribute",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 12,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "pp64",
+        "avg_ts": 22.885912,
+        "stddev_ts": 0.673644,
+        "rss_hwm_mib": 31557.3,
+        "samples_ns": [2735095127, 2766373000, 2892890737],
+        "samples_ts": [23.3996, 23.135, 22.1232]
+      },
+      {
+        "case": "distribute",
+        "build_commit": "2ad6b63",
+        "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+        "n_threads": 12,
+        "n_batch": 128,
+        "n_ubatch": 64,
+        "n_gpu_layers": 0,
+        "flash_attn": true,
+        "use_mmap": false,
+        "test": "tg32",
+        "avg_ts": 2.850532,
+        "stddev_ts": 0.098368,
+        "rss_hwm_mib": 31557.3,
+        "samples_ns": [11453152933, 11455215267, 10795794609],
+        "samples_ts": [2.79399, 2.79349, 2.96412]
+      }
+    ]
+  },
+  "kernel_tests": {
+    "cpu": 3,
+    "values_per_row": 2048,
+    "rows": 16,
+    "rounds": 9,
+    "calls_per_round": 16384,
+    "warmup_rounds": 1,
+    "median_ns_per_row": [
+      {
+        "kernel": "Q8_K quantization",
+        "scalar": 3868.6,
+        "avx1": 1026.06
+      },
+      {
+        "kernel": "Q4_K x Q8_K",
+        "original_avx": 193.05,
+        "avx1": 156.09
+      },
+      {
+        "kernel": "Q8_0 x Q8_0",
+        "original_avx": 285.26,
+        "avx1": 218.21
+      }
+    ]
+  },
+  "server": {
+    "context": 4096,
+    "workers": 12,
+    "slots": 1,
+    "numa": "distribute",
+    "use_mmap": false,
+    "omp_wait_policy": "PASSIVE",
+    "gomp_spincount": 30000,
+    "temperature": 0,
+    "seed": 1,
+    "reasoning": "off",
+    "tests": [
+      {
+        "prompt": "capital",
+        "reference": false,
+        "answer": "Paris",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 36,
+          "total_tokens": 38,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "prompt_n": 36,
+          "prompt_ms": 2069.426,
+          "prompt_per_token_ms": 57.48405555555556,
+          "prompt_per_second": 17.396128201733234,
+          "predicted_n": 2,
+          "predicted_ms": 342.958,
+          "predicted_per_token_ms": 171.479,
+          "predicted_per_second": 5.8316178657444935,
+          "n_ctx": 4096,
+          "n_past": 37
+        }
+      },
+      {
+        "prompt": "primes",
+        "reference": false,
+        "answer": "2, 3, 5, 7, 11, 13, 17, 19",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 27,
+          "prompt_tokens": 42,
+          "total_tokens": 69,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "prompt_n": 42,
+          "prompt_ms": 2342.36,
+          "prompt_per_token_ms": 55.770476190476195,
+          "prompt_per_second": 17.930634061374,
+          "predicted_n": 27,
+          "predicted_ms": 8841.03,
+          "predicted_per_token_ms": 327.4455555555556,
+          "predicted_per_second": 3.053942809830981,
+          "n_ctx": 4096,
+          "n_past": 68
+        }
+      },
+      {
+        "prompt": "primes",
+        "reference": true,
+        "answer": "2, 3, 5, 7, 11, 13, 17, 19",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 27,
+          "prompt_tokens": 42,
+          "total_tokens": 69,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "prompt_n": 42,
+          "prompt_ms": 2501.124,
+          "prompt_per_token_ms": 59.55057142857142,
+          "prompt_per_second": 16.792450114428554,
+          "predicted_n": 27,
+          "predicted_ms": 9056.178,
+          "predicted_per_token_ms": 335.414,
+          "predicted_per_second": 2.9813901626050194,
+          "n_ctx": 4096,
+          "n_past": 68
+        }
+      },
+      {
+        "prompt": "recall",
+        "reference": false,
+        "answer": "MAPLE-731",
+        "finish_reason": "stop",
+        "usage": {
+          "completion_tokens": 7,
+          "prompt_tokens": 2753,
+          "total_tokens": 2760,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "prompt_n": 2753,
+          "prompt_ms": 193537.565,
+          "prompt_per_token_ms": 70.30060479476934,
+          "prompt_per_second": 14.224628691592768,
+          "predicted_n": 7,
+          "predicted_ms": 2478.236,
+          "predicted_per_token_ms": 354.03371428571427,
+          "predicted_per_second": 2.8245897485146694,
+          "n_ctx": 4096,
+          "n_past": 2759
+        }
+      }
+    ]
+  },
+  "exploratory": {
+    "code": "a523e42ea5c3f88a82e9f4325e2f9cb35e4609f3",
+    "notes": "Earlier revision without the Q8_0 and NUMA loader changes. The SMT trial used shorter runs and two repetitions.",
+    "runs": [
+      {
+        "image": "ik-llama-legacy-xeon:a523e42",
+        "omp_wait_policy": "PASSIVE",
+        "gomp_spincount": "runtime default",
+        "results": [
+          {
+            "case": "distribute",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "pp64",
+            "avg_ts": 21.093441,
+            "stddev_ts": 0.522488,
+            "rss_hwm_mib": 20239.9,
+            "samples_ns": [2963400224, 3028900803, 3113789605],
+            "samples_ts": [21.5968, 21.1298, 20.5537]
+          },
+          {
+            "case": "distribute",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "tg32",
+            "avg_ts": 1.859043,
+            "stddev_ts": 0.013522,
+            "rss_hwm_mib": 20330.5,
+            "samples_ns": [17079813660, 17327260451, 17234223166],
+            "samples_ts": [1.87356, 1.8468, 1.85677]
+          },
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "pp64",
+            "avg_ts": 21.47173,
+            "stddev_ts": 0.430393,
+            "rss_hwm_mib": 31557.1,
+            "samples_ns": [2987937982, 3037513731, 2918925857],
+            "samples_ts": [21.4195, 21.0699, 21.9259]
+          },
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "tg32",
+            "avg_ts": 1.792494,
+            "stddev_ts": 0.009026,
+            "rss_hwm_mib": 31557.1,
+            "samples_ns": [17860268083, 17938245609, 17759069481],
+            "samples_ts": [1.79169, 1.7839, 1.8019]
+          },
+          {
+            "case": "socket",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 6,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "pp64",
+            "avg_ts": 13.359318,
+            "stddev_ts": 0.083459,
+            "rss_hwm_mib": 31558.2,
+            "samples_ns": [4756367582, 4808885869, 4807109903],
+            "samples_ts": [13.4556, 13.3087, 13.3136]
+          },
+          {
+            "case": "socket",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 6,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "tg32",
+            "avg_ts": 2.226192,
+            "stddev_ts": 0.002198,
+            "rss_hwm_mib": 31558.2,
+            "samples_ns": [14376610270, 14359137858, 14387239997],
+            "samples_ts": [2.22584, 2.22855, 2.22419]
+          }
+        ]
+      },
+      {
+        "image": "ik-llama-legacy-xeon:a523e42-ref",
+        "omp_wait_policy": "PASSIVE",
+        "gomp_spincount": "runtime default",
+        "results": [
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "pp64",
+            "avg_ts": 20.889901,
+            "stddev_ts": 0.352521,
+            "rss_hwm_mib": 31557.4,
+            "samples_ns": [3094534038, 3093109001, 3005129259],
+            "samples_ts": [20.6816, 20.6912, 21.2969]
+          },
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "tg32",
+            "avg_ts": 1.769496,
+            "stddev_ts": 0.010661,
+            "rss_hwm_mib": 31557.4,
+            "samples_ns": [18070665849, 18200093128, 17983279968],
+            "samples_ts": [1.77083, 1.75823, 1.77943]
+          }
+        ]
+      },
+      {
+        "image": "ik-llama-legacy-xeon:a523e42",
+        "omp_wait_policy": "ACTIVE",
+        "gomp_spincount": "runtime default",
+        "results": [
+          {
+            "case": "distribute",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "pp64",
+            "avg_ts": 21.843653,
+            "stddev_ts": 0.13795,
+            "rss_hwm_mib": 20239.8,
+            "samples_ns": [2910265463, 2932810365, 2946896310],
+            "samples_ts": [21.9911, 21.8221, 21.7178]
+          },
+          {
+            "case": "distribute",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "tg32",
+            "avg_ts": 2.27295,
+            "stddev_ts": 0.00402,
+            "rss_hwm_mib": 20330.6,
+            "samples_ns": [14107298830, 14061932732, 14066721897],
+            "samples_ts": [2.26833, 2.27565, 2.27487]
+          },
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "pp64",
+            "avg_ts": 22.169311,
+            "stddev_ts": 0.141438,
+            "rss_hwm_mib": 31557.1,
+            "samples_ns": [2886346962, 2868838146, 2905670869],
+            "samples_ts": [22.1734, 22.3087, 22.0259]
+          },
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "tg32",
+            "avg_ts": 2.280902,
+            "stddev_ts": 0.002965,
+            "rss_hwm_mib": 31557.1,
+            "samples_ns": [14030194685, 14011001979, 14047456387],
+            "samples_ts": [2.2808, 2.28392, 2.27799]
+          },
+          {
+            "case": "socket",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 6,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "pp64",
+            "avg_ts": 13.544369,
+            "stddev_ts": 0.091995,
+            "rss_hwm_mib": 31558,
+            "samples_ns": [4688456034, 4742853651, 4744757713],
+            "samples_ts": [13.6505, 13.494, 13.4886]
+          },
+          {
+            "case": "socket",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 6,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": true,
+            "test": "tg32",
+            "avg_ts": 2.315709,
+            "stddev_ts": 0.001518,
+            "rss_hwm_mib": 31558,
+            "samples_ns": [13825053965, 13808302001, 13822645490],
+            "samples_ts": [2.31464, 2.31745, 2.31504]
+          }
+        ]
+      },
+      {
+        "image": "ik-llama-legacy-xeon:a523e42",
+        "omp_wait_policy": "ACTIVE",
+        "gomp_spincount": "runtime default",
+        "results": [
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": false,
+            "test": "pp64",
+            "avg_ts": 22.977579,
+            "stddev_ts": 0.523695,
+            "rss_hwm_mib": 31557.3,
+            "samples_ns": [2722656522, 2786599664, 2849608805],
+            "samples_ts": [23.5065, 22.9671, 22.4592]
+          },
+          {
+            "case": "pinned",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 12,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": false,
+            "test": "tg32",
+            "avg_ts": 2.521269,
+            "stddev_ts": 0.006219,
+            "rss_hwm_mib": 31557.3,
+            "samples_ns": [12661415538, 12690811039, 12723999309],
+            "samples_ts": [2.52736, 2.52151, 2.51493]
+          }
+        ]
+      },
+      {
+        "image": "ik-llama-legacy-xeon:a523e42",
+        "omp_wait_policy": "ACTIVE",
+        "gomp_spincount": "runtime default",
+        "results": [
+          {
+            "case": "smt",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 24,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": false,
+            "test": "pp32",
+            "avg_ts": 18.929362,
+            "stddev_ts": 0.289494,
+            "rss_hwm_mib": 31550.8,
+            "samples_ns": [1672409895, 1708976457],
+            "samples_ts": [19.1341, 18.7247]
+          },
+          {
+            "case": "smt",
+            "build_commit": "a523e42",
+            "model_type": "qwen4exp 35B.A3B Q4_K - Medium",
+            "n_threads": 24,
+            "n_batch": 128,
+            "n_ubatch": 64,
+            "n_gpu_layers": 0,
+            "flash_attn": true,
+            "use_mmap": false,
+            "test": "tg16",
+            "avg_ts": 2.343274,
+            "stddev_ts": 0.065621,
+            "rss_hwm_mib": 31550.8,
+            "samples_ns": [6695470884, 6965992869],
+            "samples_ts": [2.38968, 2.29687]
+          }
+        ]
+      }
+    ]
+  }
+}
