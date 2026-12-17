@@ -21,6 +21,8 @@ tg=${TG:-32}
 reps=${REPS:-3}
 fa=${FA:-1}
 mmap=${MMAP:-1}
+wait_policy=${OMP_WAIT_POLICY:-PASSIVE}
+[[ $wait_policy == PASSIVE || $wait_policy == ACTIVE ]] || fail "OMP_WAIT_POLICY must be PASSIVE or ACTIVE"
 read -ra cases <<< "${CASES:-socket pinned distribute}"
 for value in "$pp" "$tg" "$reps"; do
     [[ $value =~ ^[1-9][0-9]*$ ]] || fail "PP, TG and REPS must be positive integers"
@@ -64,8 +66,9 @@ if [[ " ${cases[*]} " == *" distribute "* ]] && (( ${#nodes[@]} < 2 )); then
 fi
 id=$(docker image inspect -f '{{.Id}}' "$image")
 mkdir -- "$out"
+printf 'omp_wait_policy=%s\n' "$wait_policy" > "$out/config.txt"
 printf 'image=%s\nid=%s\nmodel=%s\nallowed=%s\npp=%d tg=%d reps=%d fa=%d mmap=%d\n' \
-    "$image" "$id" "${model##*/}" "$allowed" "$pp" "$tg" "$reps" "$fa" "$mmap" > "$out/config.txt"
+    "$image" "$id" "${model##*/}" "$allowed" "$pp" "$tg" "$reps" "$fa" "$mmap" >> "$out/config.txt"
 printf '%s\n' "$topology" > "$out/cpu-core-node.txt"
 printf 'case\tcpus\ttest\tthreads\tmean_tok_s\tstddev_tok_s\n' > "$out/summary.tsv"
 for name in "${cases[@]}"; do
@@ -82,6 +85,7 @@ for name in "${cases[@]}"; do
     [[ ! -e $json ]] || fail "duplicate case $name"
     printf 'Running %s on CPUs %s\n' "$name" "$mask"
     docker run --rm --pull never --network none --read-only --cap-drop ALL \
+        --env "OMP_WAIT_POLICY=$wait_policy" \
         --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m \
         --cpuset-cpus "$mask" --cpu-shares 128 --memory "${MEMORY:-80g}" \
         --mount "type=bind,src=$dir,dst=/models,readonly" \

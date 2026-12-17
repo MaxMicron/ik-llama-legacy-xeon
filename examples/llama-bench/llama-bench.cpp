@@ -2227,7 +2227,11 @@ static void test_prompt(llama_context * ctx, int n_prompt, int n_past, int n_bat
                 tokens[i] = std::rand() % n_vocab;
             }
         }
-        llama_decode(ctx, llama_batch_get_one(tokens.data(), n_tokens, n_past + n_processed, 0));
+        const int rc = llama_decode(ctx, llama_batch_get_one(tokens.data(), n_tokens, n_past + n_processed, 0));
+        if (rc != 0) {
+            fprintf(stderr, "prompt decode failed at position %d (status %d)\n", n_past + n_processed, rc);
+            exit(1);
+        }
         n_processed += n_tokens;
     }
 
@@ -2243,7 +2247,11 @@ static void test_gen(llama_context * ctx, int n_gen, int n_past, int n_threads, 
     llama_token token = !text.empty() ? text[n_past % text.size()] : llama_add_bos_token(model) ? llama_token_bos(model) : std::rand() % n_vocab;
 
     for (int i = 0; i < n_gen; i++) {
-        llama_decode(ctx, llama_batch_get_one(&token, 1, n_past + i, 0));
+        const int rc = llama_decode(ctx, llama_batch_get_one(&token, 1, n_past + i, 0));
+        if (rc != 0) {
+            fprintf(stderr, "generation decode failed at position %d (status %d)\n", n_past + i, rc);
+            exit(1);
+        }
         llama_synchronize(ctx);
         token = !text.empty() ? text[(n_past + i + 1) % text.size()] : std::rand() % n_vocab;
     }
