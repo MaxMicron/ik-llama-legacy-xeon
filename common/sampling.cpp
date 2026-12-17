@@ -11,7 +11,7 @@
 
 // Keep dflash randomness independent from target
 static constexpr uint32_t COMMON_SPECULATIVE_VERIFIER_SEED_XOR = 0x9e3779b9U;
-#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+#if !defined(GGML_SANDYBRIDGE) && defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
 #include <immintrin.h>
 #endif
 #include <nlohmann/json.hpp>
@@ -1394,7 +1394,7 @@ common_grammar_trigger common_grammar_trigger::from_json(const json& in) {
     return out;
 }
 
-#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+#if !defined(GGML_SANDYBRIDGE) && defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
 __attribute__((target("avx2")))
 static bool common_sampler_speculative_top1_avx2(const float * logits, const int n_vocab, int & best_id, float & max_val) {
     if (n_vocab < 16) {
@@ -1537,7 +1537,7 @@ llama_token common_sampler_sample_speculative(struct common_sampler * gsmpl, str
 
     int best_id = 0;
     float max_val = logits[0];
-#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+#if !defined(GGML_SANDYBRIDGE) && defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
     static const bool has_avx2 = __builtin_cpu_supports("avx2");
     if (has_avx2 && common_sampler_speculative_top1_avx2(logits, n_vocab, best_id, max_val)) {
         if (out_prob) {

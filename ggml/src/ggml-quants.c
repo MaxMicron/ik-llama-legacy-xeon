@@ -4086,8 +4086,61 @@ void dequantize_row_q8_K(const block_q8_K * restrict x, float * restrict y, int6
     }
 }
 
+#ifdef GGML_SANDYBRIDGE
+// Preserve the reference signed scale and first-extremum rule. AVX1 can
+// convert eight floats at once but packing the results needs XMM registers.
+static inline __m128i snb_q8_eight(const float * x, __m256 scale) {
+    const __m256i a = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(x), scale));
+    return _mm_packs_epi32(_mm256_castsi256_si128(a), _mm256_extractf128_si256(a, 1));
+}
+
+static void quantize_row_q8_K_snb(const float * x, block_q8_K * y, int64_t n) {
+    assert(n % QK_K == 0);
+    const __m256 sign = _mm256_set1_ps(-0.f);
+    for (int64_t i = 0; i < n; i += QK_K, ++y) {
+        __m256 a = _mm256_setzero_ps(), b = _mm256_setzero_ps();
+        for (int j = 0; j < QK_K; j += 16) {
+            a = _mm256_max_ps(a, _mm256_andnot_ps(sign, _mm256_loadu_ps(x+i+j)));
+            b = _mm256_max_ps(b, _mm256_andnot_ps(sign, _mm256_loadu_ps(x+i+j+8)));
+        }
+        a = _mm256_max_ps(a, b);
+        __m128 m = _mm_max_ps(_mm256_castps256_ps128(a), _mm256_extractf128_ps(a, 1));
+        m = _mm_max_ps(m, _mm_movehl_ps(m, m));
+        const float peak = _mm_cvtss_f32(_mm_max_ss(m, _mm_movehdup_ps(m)));
+        if (peak == 0) {
+            memset(y, 0, sizeof(*y));
+            continue;
+        }
+        float extremum = peak;
+        for (int j = 0; j < QK_K; j += 8) {
+            const __m256 v = _mm256_andnot_ps(sign, _mm256_loadu_ps(x+i+j));
+            unsigned mask = _mm256_movemask_ps(_mm256_cmp_ps(v, _mm256_set1_ps(peak), _CMP_EQ_OQ));
+            if (mask) {
+                extremum = x[i+j+__builtin_ctz(mask)];
+                break;
+            }
+        }
+        const float iscale = -127.f/extremum;
+        const __m256 scale = _mm256_set1_ps(iscale);
+        int total = 0;
+        for (int j = 0; j < QK_K; j += 16) {
+            const __m128i q = _mm_packs_epi16(snb_q8_eight(x+i+j, scale), snb_q8_eight(x+i+j+8, scale));
+            _mm_storeu_si128((__m128i *)(y->qs+j), q);
+            const __m128i pairs = _mm_maddubs_epi16(_mm_set1_epi8(1), q);
+            const int sum = hsum_i32_4(_mm_madd_epi16(pairs, _mm_set1_epi16(1)));
+            y->bsums[j/16] = sum;
+            total += sum;
+        }
+        y->d = 1.f/iscale;
+        y->sum = total*y->d;
+    }
+}
+#endif
+
 void quantize_row_q8_K(const float * restrict x, void * restrict y, int64_t k) {
-#ifdef GGML_USE_IQK_MULMAT
+#ifdef GGML_SANDYBRIDGE
+    quantize_row_q8_K_snb(x, y, k);
+#elif defined(GGML_USE_IQK_MULMAT)
     iqk_quantize_row_q8_K(x, y, k);
 #else
     quantize_row_q8_K_ref(x, y, k);
@@ -6799,7 +6852,7 @@ void ggml_vec_dot_q3_K_q8_K(int n, float * restrict s, size_t bs, const void * r
 
     __m256 acc = _mm256_setzero_ps();
 
-    const uint32_t *aux;
+    uint32_t aux[3];
 
     for (int i = 0; i < nb; ++i) {
 
@@ -6809,7 +6862,8 @@ void ggml_vec_dot_q3_K_q8_K(int n, float * restrict s, size_t bs, const void * r
         const int8_t  * restrict q8 = y[i].qs;
 
         // Set up scales
-        aux = (const uint32_t *)x[i].scales;
+        // block_q3_K has two-byte alignment, including on alternate rows.
+        memcpy(aux, x[i].scales, sizeof(aux));
         __m128i scales128 = _mm_set_epi32(
                 ((aux[1] >> 4) & kmask2) | (((aux[2] >> 6) & kmask1) << 4),
                 ((aux[0] >> 4) & kmask2) | (((aux[2] >> 4) & kmask1) << 4),
@@ -7356,6 +7410,57 @@ void ggml_vec_dot_q3_K_q8_K(int n, float * restrict s, size_t bs, const void * r
 #endif
 
 }
+
+#ifdef GGML_SANDYBRIDGE
+// AVX1 only has 128-bit integer lanes. Add pairs from the two halves of
+// each sub-block before applying its scale: 4*15*128 fits in signed int16.
+// This halves the number of pmaddwd operations without saturating.
+void ggml_vec_dot_q4_K_snb(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx,
+                           const void * restrict vy, size_t by, int nrc) {
+    assert(n % QK_K == 0 && nrc == 1);
+    UNUSED(nrc); UNUSED(bs); UNUSED(bx); UNUSED(by);
+    const block_q4_K * x = vx;
+    const block_q8_K * y = vy;
+    const __m128i nibble = _mm_set1_epi8(15);
+    __m128 acc = _mm_setzero_ps(), correction = _mm_setzero_ps();
+    for (int i = 0; i < n/QK_K; ++i) {
+        // The 12 packed scale bytes are followed by qs in the same block.
+        const __m128i packed = _mm_loadu_si128((const __m128i *)x[i].scales);
+        const __m128i lo = _mm_and_si128(packed, _mm_set1_epi8(63));
+        const __m128i top = _mm_and_si128(_mm_srli_epi16(packed, 2), _mm_set1_epi8(48));
+        const __m128i tail = _mm_srli_si128(packed, 8);
+        const __m128i mid = _mm_unpacklo_epi32(tail, _mm_srli_epi16(tail, 4));
+        const __m128i hi = _mm_or_si128(top, _mm_and_si128(mid, nibble));
+        const __m128i sm = _mm_unpacklo_epi32(lo, hi);
+        const __m128i scales = _mm_cvtepu8_epi16(sm);
+        const __m128i mins = _mm_cvtepu8_epi16(_mm_srli_si128(sm, 8));
+        const __m128i sums = _mm_hadd_epi16(_mm_loadu_si128((const __m128i *)y[i].bsums),
+                                            _mm_loadu_si128((const __m128i *)(y[i].bsums+8)));
+        const __m128 dm = _mm_set1_ps(y[i].d*GGML_FP16_TO_FP32(x[i].dmin));
+        correction = _mm_add_ps(correction, _mm_mul_ps(dm, _mm_cvtepi32_ps(_mm_madd_epi16(mins, sums))));
+        __m128i l = _mm_setzero_si128(), h = _mm_setzero_si128();
+        for (int j = 0; j < 4; ++j) {
+            const uint8_t * q4 = x[i].qs + 32*j;
+            const int8_t * q8 = y[i].qs + 64*j;
+            const __m128i a = _mm_loadu_si128((const __m128i *)q4);
+            const __m128i b = _mm_loadu_si128((const __m128i *)(q4+16));
+            const __m128i low = _mm_add_epi16(
+                _mm_maddubs_epi16(_mm_and_si128(a, nibble), _mm_loadu_si128((const __m128i *)q8)),
+                _mm_maddubs_epi16(_mm_and_si128(b, nibble), _mm_loadu_si128((const __m128i *)(q8+16))));
+            const __m128i high = _mm_add_epi16(
+                _mm_maddubs_epi16(_mm_and_si128(_mm_srli_epi16(a, 4), nibble), _mm_loadu_si128((const __m128i *)(q8+32))),
+                _mm_maddubs_epi16(_mm_and_si128(_mm_srli_epi16(b, 4), nibble), _mm_loadu_si128((const __m128i *)(q8+48))));
+            l = _mm_add_epi32(l, _mm_madd_epi16(low, _mm_shuffle_epi8(scales, _mm_set1_epi16(0x0100 + j*0x0404))));
+            h = _mm_add_epi32(h, _mm_madd_epi16(high, _mm_shuffle_epi8(scales, _mm_set1_epi16(0x0302 + j*0x0404))));
+        }
+        const __m128 d = _mm_set1_ps(y[i].d*GGML_FP16_TO_FP32(x[i].d));
+        acc = _mm_add_ps(acc, _mm_mul_ps(d, _mm_cvtepi32_ps(_mm_add_epi32(l, h))));
+    }
+    acc = _mm_sub_ps(acc, correction);
+    acc = _mm_add_ps(acc, _mm_movehl_ps(acc, acc));
+    *s = _mm_cvtss_f32(_mm_add_ss(acc, _mm_movehdup_ps(acc)));
+}
+#endif
 
 void ggml_vec_dot_q4_K_q8_K(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
     assert(n % QK_K == 0);

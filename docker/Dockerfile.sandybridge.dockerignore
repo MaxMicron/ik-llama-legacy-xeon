@@ -18,3 +18,4 @@ common/build-info.cpp
 **/*.gguf.part
 **/.env
 **/node_modules
+!scripts/xeon/check-isa.sh

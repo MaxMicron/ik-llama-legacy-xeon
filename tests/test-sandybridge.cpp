@@ -3,6 +3,7 @@
 #include "ggml.h"
 #include "ggml-quants.h"
 #include "iqk/iqk_mul_mat.h"
+#include "iqk/iqk_quantize.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -156,6 +157,56 @@ void delta(int d, int repeat) {
     }
 }
 
+// Exercise the real graph scheduler and its chunk counter, including
+// the gate/up tensor layout and per-slot down projection of a sparse MoE.
+void moe_graph(ggml_context * ctx) {
+    const int n = 256, nx = 96, nt = 7, experts = 5, slots = 2;
+    auto * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, slots, nt);
+    auto * w = ggml_new_tensor_3d(ctx, GGML_TYPE_Q4_K, n, 2*nx, experts);
+    auto * x = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n, 1, nt);
+    auto * y = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n, slots, nt);
+    auto * down = ggml_mul_mat_id(ctx, w, y, ids);
+    auto * fused = ggml_moe_up_gate(ctx, w, nullptr, x, ids, GGML_UNARY_OP_SILU);
+    auto * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, down);
+    ggml_build_forward_expand(gf, fused);
+    auto a = input(n*nx*2*experts), b = input(n*nt), c = input(n*nt*slots);
+    auto * table = static_cast<int32_t *>(ids->data);
+    for (int i = 0; i < nt*slots; ++i) table[i] = (i*3+1)%experts;
+    quantize_row_q4_K_ref(a.data(), (block_q4_K *)w->data, a.size());
+    dequantize_row_q4_K((block_q4_K *)w->data, a.data(), a.size());
+    std::memcpy(x->data, b.data(), ggml_nbytes(x));
+    std::memcpy(y->data, c.data(), ggml_nbytes(y));
+    for (auto * v : {&b, &c}) {
+        std::vector<block_q8_K> tmp(v->size()/n);
+        quantize_row_q8_K_ref(v->data(), tmp.data(), v->size());
+        dequantize_row_q8_K(tmp.data(), v->data(), v->size());
+    }
+    for (int workers : {1, 4}) {
+        require(ggml_graph_compute_with_ctx(ctx, gf, workers) == GGML_STATUS_SUCCESS, "expert graph");
+        for (int i = 0; i < nt*slots; ++i) {
+            const float * block = a.data()+table[i]*2*nx*n;
+            for (int j = 0; j < 2*nx; ++j) {
+                check(((float *)down->data)[i*2*nx+j], dot(block+j*n, c.data()+i*n, n), "expert slot", 5.e-5);
+            }
+            for (int j = 0; j < nx; ++j) {
+                const auto * act = b.data()+i/slots*n;
+                const double g = dot(block+j*n, act, n);
+                const double u = dot(block+(j+nx)*n, act, n);
+                check(((float *)fused->data)[i*nx+j], u*g/(1+std::exp(-g)), "merged up/gate", 1.e-4);
+            }
+        }
+    }
+    // Top-k uses the full softmax denominator, with the lower ID first on ties.
+    float logits[] = {0, 2, 2, -1, 1, 0, 3, 4}, weights[4];
+    int32_t order[8];
+    for (int t = 0; t < 3; ++t) iqk_topk_moe(4, 2, 2, logits, weights, order, t, 3);
+    require(order[0] == 1 && order[1] == 2 && order[4] == 3 && order[5] == 2, "expert order");
+    check(weights[0], 1./(2+std::exp(-2.)+std::exp(-3.)), "routing probability");
+    check(weights[2], 1./(1+std::exp(-1.)+std::exp(-3.)+std::exp(-4.)), "routing probability");
+    std::puts("MoE graph and routing passed");
+}
+
 void graph(ggml_context * ctx) {
     auto * a = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 19);
     auto * b = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 19);
@@ -175,9 +226,51 @@ void graph(ggml_context * ctx) {
         check(((float *)mul->data)[i], ref*(0.5*i), "sigmoid multiply");
     }
 }
+
+// Compare identical cached rows on the same core, independent of model I/O.
+// Retain both medians. Ratios alone can obscure a slow or noisy run.
+void benchmark() {
+    constexpr int n = 2048, rows = 16, rounds = 9, iters = 16384;
+    auto in = input(n*rows);
+    std::vector<block_q4_K> x(n*rows/QK_K);
+    std::vector<block_q8_K> y(n*rows/QK_K);
+    quantize_row_q4_K_ref(in.data(), x.data(), n*rows);
+    quantize_row_q8_K(in.data(), y.data(), n*rows);
+    const auto q4 = ggml_internal_get_type_traits(GGML_TYPE_Q4_K).vec_dot;
+    float sum = 0;
+    auto timed = [&](auto op) {
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < iters; ++i) op(i%rows);
+        const auto end = std::chrono::steady_clock::now();
+        return std::chrono::duration<double, std::nano>(end-start).count()/iters;
+    };
+    std::array<double, rounds> a, b, c, e;
+    const auto vec = [&](ggml_vec_dot_t f, int i) {
+        float s;
+        f(n, &s, 0, x.data()+i*(n/QK_K), 0, y.data()+i*(n/QK_K), 0, 1);
+        sum += s;
+    };
+    for (int r = -1; r < rounds; ++r) {
+        const int j = std::max(0, r);
+        for (int t = 0; t < 2; ++t) {
+            if ((r+t)%2 == 0) {
+                a[j] = timed([&](int i) { iqk_quantize_row_q8_K(in.data()+i*n, y.data()+i*(n/QK_K), n); });
+                c[j] = timed([&](int i) { vec(ggml_vec_dot_q4_K_q8_K, i); });
+            } else {
+                b[j] = timed([&](int i) { quantize_row_q8_K(in.data()+i*n, y.data()+i*(n/QK_K), n); });
+                e[j] = timed([&](int i) { vec(q4, i); });
+            }
+        }
+    }
+    for (auto * set : {&a, &b, &c, &e}) std::sort(set->begin(), set->end());
+    const int m = rounds/2;
+    std::printf("single-thread, %d values, %d rows, median of %d x %d calls, checksum %g\n", n, rows, rounds, iters, sum);
+    std::printf("Q8_K quant ns/row: scalar %.2f, AVX1 %.2f, ratio %.3f\n", a[m], b[m], a[m]/b[m]);
+    std::printf("Q4_K x Q8_K ns/row: original AVX %.2f, AVX1 %.2f, ratio %.3f\n", c[m], e[m], c[m]/e[m]);
+}
 } // namespace
 
-int main() {
+int main(int argc, char ** argv) {
     auto * ctx = ggml_init({16u << 20, nullptr, false});
     require(ctx && ggml_cpu_has_avx() && !ggml_cpu_has_avx2() && !ggml_cpu_has_f16c() &&
             !ggml_cpu_has_fma() && !ggml_cpu_has_avx512(), "Sandy Bridge feature flags");
@@ -188,6 +281,8 @@ int main() {
     }
     for (int d : {64, 128}) for (int repeat : {0, 1}) delta(d, repeat);
     graph(ctx);
+    moe_graph(ctx);
+    if (argc == 2 && !std::strcmp(argv[1], "--bench")) benchmark();
     ggml_free(ctx);
     std::puts("DeltaNet and sigmoid passed");
 }

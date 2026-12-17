@@ -28,7 +28,7 @@
 #pragma warning(disable: 4244 4267) // possible loss of data
 #endif
 
-#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+#if !defined(GGML_SANDYBRIDGE) && defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
 #include <immintrin.h>
 __attribute__((target("avx2,fma")))
 static inline bool add_and_check_nans_avx2(int n, const float * x, float * y, int * counts) {
@@ -90,7 +90,7 @@ static inline bool add_and_check_nans_scalar(int n, const float * x, float * y, 
     return false;
 }
 static bool add_and_check_nans(int n, const float * x, float * y, int * counts) {
-#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+#if !defined(GGML_SANDYBRIDGE) && defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
     static const bool has_avx2 = __builtin_cpu_supports("avx2");
     static const bool has_fma  = __builtin_cpu_supports("fma");
     if (has_avx2 && has_fma) {

@@ -83908,7 +83908,7 @@ static ma_bool32 ma_dr_flac__find_and_seek_to_next_sync_code(ma_dr_flac_bs* bs)
         }
     }
 }
-#if defined(MA_DR_FLAC_HAS_LZCNT_INTRINSIC)
+#if defined(MA_DR_FLAC_HAS_LZCNT_INTRINSIC) && !defined(GGML_SANDYBRIDGE)
 #define MA_DR_FLAC_IMPLEMENT_CLZ_LZCNT
 #endif
 #if  defined(_MSC_VER) && _MSC_VER >= 1400 && (defined(MA_X64) || defined(MA_X86)) && !defined(__clang__)
