@@ -19,3 +19,4 @@ common/build-info.cpp
 **/.env
 **/node_modules
 !scripts/xeon/check-isa.sh
+!scripts/xxd.cmake
