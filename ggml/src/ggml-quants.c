@@ -4002,10 +4002,27 @@ void dequantize_row_iq4_nl(const block_iq4_nl * restrict x, float * restrict y, 
         const uint8_t * qs = x[i].qs;
 
         const float d = GGML_FP16_TO_FP32(x[i].d);
+#ifdef GGML_SANDYBRIDGE
+        // The Qwen4 PLE table uses 128-wide IQ4_NL rows. Decode 16
+        // indices in parallel without needing an AVX2 gather.
+        const __m128i table = _mm_loadu_si128((const __m128i *)kvalues_iq4nl);
+        const __m128i bits = _mm_loadu_si128((const __m128i *)qs);
+        const __m128i mask = _mm_set1_epi8(15);
+        for (int h = 0; h < 2; ++h) {
+            const __m128i idx = _mm_and_si128(h ? _mm_srli_epi16(bits, 4) : bits, mask);
+            __m128i v = _mm_shuffle_epi8(table, idx);
+            for (int j = 0; j < 16; j += 4) {
+                const __m128 f = _mm_cvtepi32_ps(_mm_cvtepi8_epi32(v));
+                _mm_storeu_ps(y+16*h+j, _mm_mul_ps(f, _mm_set1_ps(d)));
+                v = _mm_srli_si128(v, 4);
+            }
+        }
+#else
         for (int j = 0; j < QK4_NL/2; ++j) {
             y[j+       0] = d * kvalues_iq4nl[qs[j] & 0xf];
             y[j+QK4_NL/2] = d * kvalues_iq4nl[qs[j] >>  4];
         }
+#endif
         y  += QK4_NL;
         qs += QK4_NL/2;
     }
@@ -4139,7 +4156,25 @@ static void quantize_row_q8_K_snb(const float * x, block_q8_K * y, int64_t n) {
 
 void quantize_row_q8_K(const float * restrict x, void * restrict y, int64_t k) {
 #ifdef GGML_SANDYBRIDGE
-    quantize_row_q8_K_snb(x, y, k);
+    GGML_ASSERT(k >= 0 && k % 32 == 0);
+    const int tail = k % QK_K;
+#ifdef GGML_SNB_REFERENCE
+    iqk_quantize_row_q8_K(x, y, k-tail);
+#else
+    quantize_row_q8_K_snb(x, y, k-tail);
+#endif
+    if (tail) {
+        // Short Q8_K blocks store the sums immediately after the last
+        // group of 32 quants. Never read or write a full 256-element row.
+        float padded[QK_K] = {0};
+        block_q8_K tmp;
+        memcpy(padded, x + (k-tail), tail*sizeof(float));
+        quantize_row_q8_K_snb(padded, &tmp, QK_K);
+        uint8_t * end = (uint8_t *)y + (k/QK_K)*sizeof(block_q8_K);
+        memset(end, 0, ggml_row_size(GGML_TYPE_Q8_K, tail));
+        memcpy(end, &tmp, offsetof(block_q8_K, qs) + tail);
+        memcpy(end + offsetof(block_q8_K, qs) + tail, tmp.bsums, tail/16*sizeof(int16_t));
+    }
 #elif defined(GGML_USE_IQK_MULMAT)
     iqk_quantize_row_q8_K(x, y, k);
 #else

@@ -6,12 +6,14 @@ WORKDIR /src
 COPY . .
 ARG JOBS=3
 ARG IK_XEON_REVISION=unknown
+ARG REFERENCE=OFF
 RUN --mount=type=cache,id=ik-llama-avx1,target=/root/.cache/ccache \
     cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-    -DLLAMA_SANDYBRIDGE=ON -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_SERVER=ON && \
+    -DLLAMA_SANDYBRIDGE=ON -DLLAMA_SANDYBRIDGE_REFERENCE="$REFERENCE" \
+    -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_SERVER=ON && \
     nice -n 15 cmake --build /build --parallel "$JOBS" --target llama-bench llama-cli llama-server \
-      test-sandybridge test-mamba2 test-sampling-history test-ngram-cache && \
-    ctest --test-dir /build --output-on-failure -R '^(sandybridge|test-(mamba2|sampling-history|ngram-cache))$' && \
+      test-sandybridge test-mamba2 test-sampling-history test-ngram-cache test-cpu-affinity && \
+    ctest --test-dir /build --output-on-failure -R '^(sandybridge|test-(mamba2|sampling-history|ngram-cache|cpu-affinity))$' && \
     bash scripts/xeon/check-isa.sh /build/bin/llama-cli /build/bin/llama-bench /build/bin/llama-server /build/bin/test-sandybridge
 
 FROM debian:trixie-slim
@@ -20,8 +22,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=build /build/bin/llama-server /build/bin/llama-cli /build/bin/llama-bench /build/bin/test-sandybridge /usr/local/bin/
 COPY LICENSE AUTHORS /usr/share/doc/ik-llama-legacy-xeon/
 ARG IK_XEON_REVISION=unknown
+ARG REFERENCE=OFF
 LABEL org.opencontainers.image.source="https://github.com/MaxMicron/ik-llama-legacy-xeon" \
       org.opencontainers.image.revision=$IK_XEON_REVISION \
+      org.maxmicron.sandybridge.reference=$REFERENCE \
       org.opencontainers.image.licenses="MIT"
 ENV HOME=/tmp OMP_WAIT_POLICY=PASSIVE
 WORKDIR /tmp

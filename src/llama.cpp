@@ -53,6 +53,9 @@ void llama_set_mtp_n_heads(struct llama_context * ctx, int32_t mtp_n_heads);
 // TODO: fix these includes
 #include "iqk/iqk_quantize.h"
 #include "iqk/iqk_cpu_ops.h"
+#ifdef GGML_SANDYBRIDGE
+#include "iqk/iqk_sandybridge.h"
+#endif
 
 #define IK_PRINT_TIMING 0
 
@@ -6303,7 +6306,7 @@ static int llama_model_load(const std::string & fname, llama_model & model, llam
 #endif
 #if defined(GGML_SANDYBRIDGE)
         if (params.repack_tensors) {
-            LLAMA_LOG_ERROR("%s: Sandy Bridge requires standard GGUF tensors. Remove --repack.\n", __func__);
+            LLAMA_LOG_ERROR("%s: Sandy Bridge requires standard GGUF tensors. Remove -rtr.\n", __func__);
             return -1;
         }
 #endif
@@ -6314,6 +6317,18 @@ static int llama_model_load(const std::string & fname, llama_model & model, llam
                 params.ngram_file ? params.ngram_file : "", params.nvfp4_precision, params.fp8_precision);
 
         model.hparams.vocab_only = params.vocab_only;
+#ifdef GGML_SANDYBRIDGE
+        if (!params.vocab_only) {
+            for (const auto & weight : ml.weights) {
+                const auto * t = weight.tensor;
+                if (ggml_is_quantized(t->type) && !iqk_snb_weight_supported(t->type)) {
+                    LLAMA_LOG_ERROR("%s: unsupported Sandy Bridge weight %s (%s). Try a standard Q4_K_M GGUF.\n",
+                            __func__, t->name, ggml_type_name(t->type));
+                    return -1;
+                }
+            }
+        }
+#endif
 
         model.mtp = params.mtp;
         // MiniMax-M3 sparse attention runs only without GPU devices (see llama_init_from_model), so do not load its indexer

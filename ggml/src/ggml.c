@@ -1005,7 +1005,11 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .from_float               = quantize_row_q4_K,
         .from_float_ref           = (ggml_from_float_t) quantize_row_q4_K_ref,
 #ifdef GGML_SANDYBRIDGE
+#ifdef GGML_SNB_REFERENCE
+        .vec_dot                  = ggml_vec_dot_q4_K_q8_K,
+#else
         .vec_dot                  = ggml_vec_dot_q4_K_snb,
+#endif
         .vec_dot_type             = GGML_TYPE_Q8_K,
 #else
         .vec_dot                  = ggml_vec_dot_q4_K_q8_K,
@@ -1795,8 +1799,10 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .type_size                = sizeof(block_iq1_kt),
         .is_quantized             = true,
         .to_float                 = (ggml_to_float_t) dequantize_row_iq1_kt,
+#ifndef GGML_SANDYBRIDGE
         .from_float               = quantize_row_iq1_kt,
         .from_float_ref           = (ggml_from_float_t)quantize_row_iq1_kt_ref,
+#endif
         .vec_dot                  = vec_dot_iq1_kt_q8_k,
 #ifdef HAVE_FANCY_SIMD
         .vec_dot_type             = GGML_TYPE_Q8_K,
@@ -1814,8 +1820,10 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .type_size                = sizeof(block_iq2_kt),
         .is_quantized             = true,
         .to_float                 = (ggml_to_float_t) dequantize_row_iq2_kt,
+#ifndef GGML_SANDYBRIDGE
         .from_float               = quantize_row_iq2_kt,
         .from_float_ref           = (ggml_from_float_t)quantize_row_iq2_kt_ref,
+#endif
         .vec_dot                  = vec_dot_iq2_kt_q8_k,
 #ifdef HAVE_FANCY_SIMD
         .vec_dot_type             = GGML_TYPE_Q8_K,
@@ -1833,8 +1841,10 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .type_size                = sizeof(block_iq3_kt),
         .is_quantized             = true,
         .to_float                 = (ggml_to_float_t) dequantize_row_iq3_kt,
+#ifndef GGML_SANDYBRIDGE
         .from_float               = quantize_row_iq3_kt,
         .from_float_ref           = (ggml_from_float_t)quantize_row_iq3_kt_ref,
+#endif
         .vec_dot                  = vec_dot_iq3_kt_q8_k,
 #ifdef HAVE_FANCY_SIMD
         .vec_dot_type             = GGML_TYPE_Q8_K,
@@ -1857,8 +1867,10 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .type_size                = sizeof(block_iq4_kt),
         .is_quantized             = true,
         .to_float                 = (ggml_to_float_t) dequantize_row_iq4_kt,
+#ifndef GGML_SANDYBRIDGE
         .from_float               = quantize_row_iq4_kt,
         .from_float_ref           = (ggml_from_float_t)quantize_row_iq4_kt_ref,
+#endif
         .vec_dot                  = vec_dot_iq4_kt_q8_k,
 #ifdef HAVE_FANCY_SIMD
         .vec_dot_type             = GGML_TYPE_Q8_K,
@@ -3454,6 +3466,22 @@ static void ggml_vec_dot_bf16(int n, float * restrict s, size_t bs, const ggml_b
     sumf += (ggml_float)_mm_cvtss_f32(g);
 
 #undef LOAD
+#elif defined(GGML_SANDYBRIDGE)
+    // Unpack BF16 into the high 16 bits of each float. The Qwen4 HC
+    // projections include BF16 weights even in the Q4_K_M file.
+    __m128 lo = _mm_setzero_ps(), hi = _mm_setzero_ps();
+    const __m128i zero = _mm_setzero_si128();
+    for (; i + 8 <= n; i += 8) {
+        const __m128i a = _mm_loadu_si128((const __m128i *)(x+i));
+        const __m128i b = _mm_loadu_si128((const __m128i *)(y+i));
+        lo = _mm_add_ps(lo, _mm_mul_ps(_mm_castsi128_ps(_mm_unpacklo_epi16(zero, a)),
+                                      _mm_castsi128_ps(_mm_unpacklo_epi16(zero, b))));
+        hi = _mm_add_ps(hi, _mm_mul_ps(_mm_castsi128_ps(_mm_unpackhi_epi16(zero, a)),
+                                      _mm_castsi128_ps(_mm_unpackhi_epi16(zero, b))));
+    }
+    lo = _mm_add_ps(lo, hi);
+    lo = _mm_add_ps(lo, _mm_movehl_ps(lo, lo));
+    sumf = _mm_cvtss_f32(_mm_add_ss(lo, _mm_movehdup_ps(lo)));
 #endif
 
     for (; i < n; ++i) {

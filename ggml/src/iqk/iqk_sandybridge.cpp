@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "iqk_mul_mat.h"
+#include "iqk_sandybridge.h"
 #include "ggml.h"
 #include <algorithm>
 #include <cmath>
@@ -19,17 +20,9 @@ namespace {
 // The row kernels in ggml-quants.c consume ordinary, non-interleaved Q8
 // rows. Never invoke an IQK-only vec_dot which can call back into iqk_mul_mat.
 ggml_vec_dot_t select_dot(int a, int b) {
-    switch (a) {
-        case GGML_TYPE_F32:  case GGML_TYPE_F16:  case GGML_TYPE_BF16:
-        case GGML_TYPE_Q4_0: case GGML_TYPE_Q4_1: case GGML_TYPE_Q5_0:
-        case GGML_TYPE_Q5_1: case GGML_TYPE_Q8_0:
-        case GGML_TYPE_Q2_K: case GGML_TYPE_Q3_K: case GGML_TYPE_Q4_K:
-        case GGML_TYPE_Q5_K: case GGML_TYPE_Q6_K: {
-            const auto t = ggml_internal_get_type_traits(ggml_type(a));
-            return t.vec_dot_type == b ? t.vec_dot : nullptr;
-        }
-        default: return nullptr;
-    }
+    if (!iqk_snb_weight_supported(ggml_type(a))) return nullptr;
+    const auto t = ggml_internal_get_type_traits(ggml_type(a));
+    return t.vec_dot_type == b ? t.vec_dot : nullptr;
 }
 
 inline const char * bytes(const void * p) { return static_cast<const char *>(p); }

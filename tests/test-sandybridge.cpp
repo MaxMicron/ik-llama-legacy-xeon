@@ -3,6 +3,7 @@
 #include "ggml.h"
 #include "ggml-quants.h"
 #include "iqk/iqk_mul_mat.h"
+#include "iqk/iqk_sandybridge.h"
 #include "iqk/iqk_quantize.h"
 #include <algorithm>
 #include <array>
@@ -44,8 +45,10 @@ double dot(const float * a, const float * b, int n) {
 
 void quant(ggml_type type, int n) {
     const bool k = type >= GGML_TYPE_Q2_K && type <= GGML_TYPE_Q6_K;
+    const bool affine = type == GGML_TYPE_Q4_1 || type == GGML_TYPE_Q5_1;
     const auto w = ggml_internal_get_type_traits(type);
-    const auto act = k ? GGML_TYPE_Q8_K : GGML_TYPE_Q8_0;
+    const auto act = !w.is_quantized ? type : k ? GGML_TYPE_Q8_K : affine ? GGML_TYPE_Q8_1 : GGML_TYPE_Q8_0;
+    require(iqk_snb_weight_supported(type), "weight layout");
     require(w.vec_dot_type == act, w.type_name);
     const auto a = ggml_internal_get_type_traits(act);
     const int rows = 11, ny = 5;
@@ -79,6 +82,11 @@ void quant(ggml_type type, int n) {
                 check(p[l].sum, total*p[l].d, "Q8_K total");
             }
             dequantize_row_q8_K(p, ay.data()+j*n, n);
+        } else if (affine) {
+            auto p = reinterpret_cast<const block_q8_1 *>(y.data()+j*sy);
+            for (int l = 0; l < n; ++l) {
+                ay[j*n+l] = ggml_fp16_to_fp32(p[l/32].d) * p[l/32].qs[l%32];
+            }
         } else a.to_float(y.data()+j*sy, ay.data()+j*n, n);
     }
     constexpr int stride = rows+3;
@@ -88,7 +96,20 @@ void quant(ggml_type type, int n) {
     }
     for (int j = 0; j < ny; ++j) {
         for (int i = 0; i < rows; ++i) {
-            check(out[j*stride+i], dot(wx.data()+i*n, ay.data()+j*n, n), w.type_name, 5.e-5);
+            double expected = dot(wx.data()+i*n, ay.data()+j*n, n);
+            if (affine) {
+                // The offset term uses Q8_1's separately rounded FP16 sum.
+                const auto p = reinterpret_cast<const block_q8_1 *>(y.data()+j*sy);
+                for (int b = 0; b < n/32; ++b) {
+                    const auto row = x.data()+i*sx;
+                    const auto m = type == GGML_TYPE_Q4_1 ? ((const block_q4_1 *)row)[b].m
+                                                         : ((const block_q5_1 *)row)[b].m;
+                    auto first = ay.data()+j*n+b*32;
+                    expected += ggml_fp16_to_fp32(m) *
+                            (ggml_fp16_to_fp32(p[b].s) - std::accumulate(first, first+32, 0.0));
+                }
+            }
+            check(out[j*stride+i], expected, w.type_name, 5.e-5);
         }
         require(out[j*stride+rows] == -12345.f, "matmul stride");
     }
@@ -113,6 +134,27 @@ void quant(ggml_type type, int n) {
             const double u = out[id[1]*stride+i]+up[i], g = out[id[1]*stride+i+1]+gate[i];
             check(result[(id[0]+3*id[1])*stride+i], u*g/(1+std::exp(-g)), "gate reference");
         }
+    }
+}
+
+void short_blocks() {
+    for (int n : {32, 64, 128, 224, 288, 480}) {
+        const int tail = n%QK_K;
+        const int full = n-tail;
+        auto x = input(n);
+        std::vector<uint8_t> bytes(ggml_row_size(GGML_TYPE_Q8_K, n));
+        quantize_row_q8_K(x.data(), bytes.data(), n);
+        float padded[QK_K] = {};
+        std::copy(x.begin()+full, x.end(), padded);
+        block_q8_K ref = {};
+        quantize_row_q8_K_ref(padded, &ref, QK_K);
+        auto p = bytes.data() + full/QK_K*sizeof(block_q8_K);
+        require(!std::memcmp(p, &ref.d, 4), "tail scale");
+        require(!std::memcmp(p+8, ref.qs, tail), "tail quants");
+        require(!std::memcmp(p+8+tail, ref.bsums, tail/16*sizeof(int16_t)), "tail subsums");
+        float sum;
+        std::memcpy(&sum, p+4, sizeof(sum));
+        check(sum, ref.d*std::accumulate(ref.qs, ref.qs+tail, 0), "tail sum");
     }
 }
 
@@ -237,6 +279,7 @@ void benchmark() {
     quantize_row_q4_K_ref(in.data(), x.data(), n*rows);
     quantize_row_q8_K(in.data(), y.data(), n*rows);
     const auto q4 = ggml_internal_get_type_traits(GGML_TYPE_Q4_K).vec_dot;
+    require(q4 == ggml_vec_dot_q4_K_snb, "run --bench on the optimized build");
     float sum = 0;
     auto timed = [&](auto op) {
         const auto start = std::chrono::steady_clock::now();
@@ -274,9 +317,15 @@ int main(int argc, char ** argv) {
     auto * ctx = ggml_init({16u << 20, nullptr, false});
     require(ctx && ggml_cpu_has_avx() && !ggml_cpu_has_avx2() && !ggml_cpu_has_f16c() &&
             !ggml_cpu_has_fma() && !ggml_cpu_has_avx512(), "Sandy Bridge feature flags");
+    require(!iqk_snb_weight_supported(GGML_TYPE_IQ4_KT) &&
+            !iqk_snb_weight_supported(GGML_TYPE_Q4_K_R4), "unsupported weight layout");
+    short_blocks();
     for (auto type : {GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K,
-                      GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K}) {
+                      GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_F16,
+                      GGML_TYPE_BF16, GGML_TYPE_IQ4_NL, GGML_TYPE_Q4_1, GGML_TYPE_Q5_0, GGML_TYPE_Q5_1}) {
         for (int n : {256, 768, 2048}) quant(type, n);
+        if (type == GGML_TYPE_IQ4_NL) quant(type, 128);
+        if (type == GGML_TYPE_BF16) quant(type, 8192);
         std::printf("%s: dense, routed and fused passed\n", ggml_type_name(type));
     }
     for (int d : {64, 128}) for (int repeat : {0, 1}) delta(d, repeat);
