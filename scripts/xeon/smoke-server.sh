@@ -7,6 +7,19 @@ model=${1:?first GGUF shard required}
 threads=${2:-12}
 port=${PORT:-8080}
 [[ $threads =~ ^[1-9][0-9]*$ && -r $model ]] || exit 2
+# Only use the fixed JSON-safe prompts below. No user text is interpolated.
+case ${3:-capital} in
+    capital) prompt='What is the capital of France? Reply with one word only.' ;;
+    primes) prompt='List the first eight prime numbers in ascending order, separated by commas. Give only the numbers.' ;;
+    recall)
+        prompt='The inspection code for the south bridge is MAPLE-731. Remember it for the final question.'
+        for ((i=1;i<=140;i++)); do
+            prompt+=" Log $i: The equipment on the north bridge was inspected and no repair was needed."
+        done
+        prompt+=' What is the inspection code for the south bridge? Reply with the code only.'
+        ;;
+    *) echo "choose capital, primes or recall" >&2; exit 2 ;;
+esac
 nice -n 15 llama-server -m "$model" -ngl 0 -c 4096 -np 1 -b 128 -ub 64 \
     -t "$threads" -tb "$threads" --numa distribute --no-mmap --threads-http 2 \
     --host 127.0.0.1 --port "$port" --jinja --reasoning off >&2 &
@@ -28,7 +41,7 @@ request() (
 for ((i=0;i<240;i++)); do
     kill -0 "$child" || exit 1
     if request 'GET /health' '' >/dev/null 2>&1; then
-        request 'POST /v1/chat/completions' '{"messages":[{"role":"user","content":"What is the capital of France? Reply with one word only."}],"temperature":0,"seed":1,"max_tokens":32,"stream":false,"chat_template_kwargs":{"enable_thinking":false}}'
+        request 'POST /v1/chat/completions' '{"messages":[{"role":"user","content":"'"$prompt"'"}],"temperature":0,"seed":1,"max_tokens":32,"stream":false,"chat_template_kwargs":{"enable_thinking":false}}'
         exit
     fi
     sleep 1
