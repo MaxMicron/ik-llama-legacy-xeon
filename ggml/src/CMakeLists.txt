@@ -176,7 +176,11 @@ endif()
 
 set (GGML_SOURCES_IQK iqk/iqk_quantize.cpp iqk/iqk_cpu_ops.cpp)
 set (GGML_HEADERS_IQK iqk/iqk_config.h iqk/iqk_cpu_ops.h)
-if (GGML_IQK_MUL_MAT)
+if (LLAMA_SANDYBRIDGE)
+    add_compile_definitions(GGML_USE_IQK_MULMAT)
+    set(GGML_SOURCES_IQK_MM iqk/iqk_sandybridge.cpp iqk/iqk_kda.cpp)
+    set(GGML_HEADERS_IQK_MM iqk/iqk_mul_mat.h)
+elseif (GGML_IQK_MUL_MAT)
     message(STATUS "Using optimized iqk matrix multiplications")
     add_compile_definitions(GGML_USE_IQK_MULMAT)
     set(GGML_SOURCES_IQK_MM iqk/iqk_mul_mat.cpp

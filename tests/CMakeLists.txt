@@ -268,3 +268,10 @@ endif()
 
 # DeepSeek-V4 HC pre-mix chain (-cuda dsv4-hc, on by default): CUDA vs CPU, fused epilogue bitwise vs the two-kernel path (needs a GPU)
 llama_build(test-hc-epilogue.cpp)
+
+if (LLAMA_SANDYBRIDGE)
+    add_executable(test-sandybridge test-sandybridge.cpp)
+    target_include_directories(test-sandybridge PRIVATE ../ggml/src)
+    target_link_libraries(test-sandybridge PRIVATE ggml)
+    add_test(NAME sandybridge COMMAND test-sandybridge)
+endif()

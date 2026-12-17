@@ -103,6 +103,11 @@ if (NOT DEFINED GGML_CUDA_USE_GRAPHS)
     set(GGML_CUDA_USE_GRAPHS ON)
 endif()
 
+option(LLAMA_SANDYBRIDGE "Target AVX-only Sandy Bridge Xeons on Linux x86-64" OFF)
+if (LLAMA_SANDYBRIDGE)
+    include(sandybridge)
+endif()
+
 # transition helpers
 function (llama_option_depr TYPE OLD NEW)
     if (${OLD})

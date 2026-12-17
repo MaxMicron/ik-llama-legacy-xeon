@@ -39,6 +39,11 @@ if(Git_FOUND)
     endif()
 endif()
 
+# Source-only Docker contexts omit .git. Allow an explicit hexadecimal revision.
+if(BUILD_COMMIT STREQUAL "unknown" AND "$ENV{IK_XEON_REVISION}" MATCHES "^[0-9a-f]+$")
+    set(BUILD_COMMIT "$ENV{IK_XEON_REVISION}")
+endif()
+
 if(MSVC)
     set(BUILD_COMPILER "${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
     set(BUILD_TARGET ${CMAKE_VS_PLATFORM_NAME})

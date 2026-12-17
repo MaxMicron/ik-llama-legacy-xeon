@@ -1005,7 +1005,9 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .from_float               = quantize_row_q4_K,
         .from_float_ref           = (ggml_from_float_t) quantize_row_q4_K_ref,
         .vec_dot                  = ggml_vec_dot_q4_K_q8_K,
-#ifdef __AVX2__
+#if defined(GGML_SANDYBRIDGE)
+        .vec_dot_type             = GGML_TYPE_Q8_K,
+#elif defined(__AVX2__)
         .vec_dot_type             = GGML_TYPE_Q8_2_X4,
 #else
         .vec_dot_type             = GGML_TYPE_Q8_1_X4,
@@ -1035,7 +1037,9 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .from_float               = quantize_row_q5_K,
         .from_float_ref           = (ggml_from_float_t) quantize_row_q5_K_ref,
         .vec_dot                  = ggml_vec_dot_q5_K_q8_K,
-#ifdef __AVX2__
+#if defined(GGML_SANDYBRIDGE)
+        .vec_dot_type             = GGML_TYPE_Q8_K,
+#elif defined(__AVX2__)
         .vec_dot_type             = GGML_TYPE_Q8_2_X4,
 #else
         .vec_dot_type             = GGML_TYPE_Q8_1_X4,
@@ -1065,7 +1069,9 @@ static const ggml_type_traits_t type_traits[GGML_TYPE_COUNT] = {
         .from_float               = quantize_row_q6_K,
         .from_float_ref           = (ggml_from_float_t) quantize_row_q6_K_ref,
         .vec_dot                  = ggml_vec_dot_q6_K_q8_K,
-#ifdef __AVX2__
+#if defined(GGML_SANDYBRIDGE)
+        .vec_dot_type             = GGML_TYPE_Q8_K,
+#elif defined(__AVX2__)
         .vec_dot_type             = GGML_TYPE_Q8_2_X4,
 #else
         .vec_dot_type             = GGML_TYPE_Q8_0_X4,
@@ -4261,6 +4267,20 @@ inline static __m128 ggml_v_softcap(__m128 x, float s_before, float s_after) {
     return _mm_mul_ps(th, _mm_set1_ps(s_after));
 }
 
+// Four lanes use the SSE polynomial above, with separate multiply/add.
+inline static void ggml_vec_sigmoid_mul_f32(int n, const float * x, const float * y, float * z) {
+    const __m128 one = _mm_set1_ps(1.0f);
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        __m128 e = ggml_v_expf(_mm_sub_ps(_mm_setzero_ps(), _mm_loadu_ps(x+i)));
+        _mm_storeu_ps(z+i, _mm_div_ps(y ? _mm_loadu_ps(y+i) : one, _mm_add_ps(one, e)));
+    }
+    for (; i < n; ++i) z[i] = (y ? y[i] : 1.0f)/(1.0f + expf(-x[i]));
+}
+
+inline static void ggml_vec_simd_sigmoid_f32(int n, const float * x, float * y) {
+    ggml_vec_sigmoid_mul_f32(n, x, NULL, y);
+}
 #endif // __ARM_NEON / __AVX2__ / __SSE2__
 
 static void ggml_vec_silu_f32(const int n, float * y, const float * x) {
@@ -5320,6 +5340,10 @@ void ggml_numa_init(enum ggml_numa_strategy numa_flag) {
         for (uint32_t c = 0; c < g_state.numa.total_cpus; ++c) {
             rv = snprintf(path, sizeof(path), "/sys/devices/system/node/node%u/cpu%u", n, c);
             GGML_ASSERT(rv > 0 && (unsigned)rv < sizeof(path));
+#ifdef GGML_SANDYBRIDGE
+            // Do not widen an inherited taskset or container mask.
+            if (!CPU_ISSET(c, &g_state.numa.cpuset)) continue;
+#endif
             if (stat(path, &st) == 0) {
                 node->cpus[node->n_cpus++] = c;
                 GGML_PRINT_DEBUG(" %u", c);
@@ -25048,7 +25072,7 @@ void ggml_compute_forward_flash_attn_ext_f16(
         scale /= softcap;
     }
 
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     // K/V from this thread's node's copy of the KV cache (k->data, v->data without --numa shard)
     const int numa_node = ggml_numa_node_for_thread(ith, nth);
     const void * const k_base = ggml_numa_tensor_data(k, numa_node);
@@ -31251,6 +31275,13 @@ static void set_numa_thread_affinity(int thread_n, int n_threads) {
     }
 
     struct ggml_numa_node * node = &g_state.numa.nodes[node_num];
+#ifdef GGML_SANDYBRIDGE
+    // A single-socket cpuset may leave the other node empty.
+    if (!node->n_cpus) {
+        pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &g_state.numa.cpuset);
+        return;
+    }
+#endif
 
     cpu_set_t * cpus = CPU_ALLOC(g_state.numa.total_cpus);
     CPU_ZERO_S(setsize, cpus);
@@ -31271,6 +31302,10 @@ static void clear_numa_thread_affinity(void) {
         return;
     }
 
+#ifdef GGML_SANDYBRIDGE
+    int rv = pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &g_state.numa.cpuset);
+    if (rv) fprintf(stderr, "warning: restoring NUMA affinity: %s\n", strerror(rv));
+#else
     size_t setsize = CPU_ALLOC_SIZE(g_state.numa.total_cpus);
 
     cpu_set_t * cpus = CPU_ALLOC(g_state.numa.total_cpus);
@@ -31285,6 +31320,7 @@ static void clear_numa_thread_affinity(void) {
     }
 
     CPU_FREE(cpus);
+#endif
 }
 
 // pin worker `thread_n` to its assigned logical CPU (no-op without affinity)
@@ -31758,7 +31794,7 @@ struct ggml_cplan ggml_graph_plan(const struct ggml_cgraph * cgraph, int n_threa
                     const int64_t D  = MAX(Dk, Dv);
 
                     cur = 3*sizeof(float)*D*n_tasks; // 3x head size/thread
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
                     size_t size = iqk_fa_work_buffer_size(node, n_tasks);
                     cur = MAX(cur, size);
 #endif

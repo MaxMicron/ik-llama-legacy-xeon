@@ -961,7 +961,7 @@ void quantize_row_q8_0_x4(const float * x, void * vy, int64_t k) {
             }
         }
     }
-#else
+#elif defined(__AVX2__)
     for (int i = 0; i < nb; i++) {
         int i4 = i/4, ir = i%4;
         // Load elements into 4 AVX vectors
@@ -1022,6 +1022,17 @@ void quantize_row_q8_0_x4(const float * x, void * vy, int64_t k) {
             _mm256_storeu_si256((__m256i *)y4[i4].qs + ir, i0);
         } else {
             _mm256_storeu_si256((__m256i *)y[i].qs, i0);
+        }
+    }
+#else
+    for (int i = 0; i < nb; ++i) {
+        block_q8_0 b;
+        quantize_row_q8_0(x + i*QK8_0, &b, QK8_0);
+        if (i < nb4) {
+            y4[i/4].d[i%4] = b.d;
+            memcpy(y4[i/4].qs + (i%4)*QK8_0, b.qs, QK8_0);
+        } else {
+            y[i] = b;
         }
     }
 #endif
@@ -1095,7 +1106,7 @@ void quantize_row_q8_1_x4_T(const float * x, Block * y, int64_t k) {
             }
         }
     }
-#else
+#elif defined(__AVX2__)
     for (int i = 0; i < nb; i++) {
         int i4 = i/4, ir = i%4;
         // Load elements into 4 AVX vectors
@@ -1189,6 +1200,35 @@ void quantize_row_q8_1_x4_T(const float * x, Block * y, int64_t k) {
             _mm256_storeu_si256((__m256i *)y4[i4].qs + ir, i0);
         } else {
             _mm256_storeu_si256((__m256i *)y[i].qs, i0);
+        }
+    }
+#else
+    for (int i = 0; i < nb; ++i, x += QK8_1) {
+        float amax = 0;
+        for (int j = 0; j < QK8_1; ++j) amax = std::max(amax, std::abs(x[j]));
+        float d = amax/127.f;
+        Block b;
+        if constexpr (std::is_same_v<Block, block_q8_1>) {
+            b.d = GGML_FP32_TO_FP16(d);
+        } else {
+            auto scale = GGML_FP32_TO_BF16(d);
+            b.d = scale.bits;
+            d = ggml_bf16_to_fp32(scale);
+        }
+        const float id = d > 0 ? 1/d : 0;
+        int sum = 0;
+        for (int j = 0; j < QK8_1; ++j) {
+            b.qs[j] = std::min(127, std::max(-127, nearest_int(id*x[j])));
+            sum += b.qs[j];
+        }
+        if constexpr (std::is_same_v<Block, block_q8_1>) b.s = GGML_FP32_TO_FP16(d*sum);
+        else b.s = uint16_t(sum);
+        if (i < nb4) {
+            y4[i/4].d[i%4] = b.d;
+            y4[i/4].d[i%4+4] = b.s;
+            memcpy(y4[i/4].qs + (i%4)*QK8_1, b.qs, QK8_1);
+        } else {
+            y[i] = b;
         }
     }
 #endif
@@ -8484,11 +8524,10 @@ static void repack_q8_KV(int nrows, int n_per_row, const char * cx, char * cy, [
             vst1q_s8_x2(qy + 64 + 128*ib, m2);
             vst1q_s8_x2(qy + 96 + 128*ib, m3);
 #else
-            // TODO
+            // Each group of four bytes is interleaved over eight KV rows.
             for (int l = 0; l < 4; ++l) {
-                for (int k = 0; k < 8; ++k) for (int i = 0; i < 4; ++i) {
-                    y[ib].qs[32*l+4*k+i+  0] = x8[k][ib].qs[i+4*l+ 0];
-                    y[ib].qs[32*l+4*k+i+128] = x8[k][ib].qs[i+4*l+16];
+                for (int k = 0; k < 8; ++k) {
+                    memcpy(qy + 128*ib + 32*l + 4*k, x8[k] + 16*ib + 4*l, 4);
                 }
             }
 #endif

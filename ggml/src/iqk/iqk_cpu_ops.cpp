@@ -10,6 +10,10 @@
 #include "iqk_utils.h"
 #include "iqk_common.h"
 #include "ggml.h"
+#ifndef IQK_IMPLEMENT
+#include "ggml-impl.h"
+#include "ggml-quants.h"
+#endif
 
 #include <cstdint>
 #include <vector>

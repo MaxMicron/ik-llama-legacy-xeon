@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+FROM debian:trixie-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential cmake ninja-build ccache python3 ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . .
+ARG JOBS=3
+ARG IK_XEON_REVISION=unknown
+RUN --mount=type=cache,id=ik-llama-avx1,target=/root/.cache/ccache \
+    cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+    -DLLAMA_SANDYBRIDGE=ON -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_SERVER=ON && \
+    nice -n 15 cmake --build /build --parallel "$JOBS" --target llama-bench llama-cli llama-server \
+      test-sandybridge test-mamba2 test-sampling-history test-ngram-cache && \
+    ctest --test-dir /build --output-on-failure -R '^(sandybridge|test-(mamba2|sampling-history|ngram-cache))$'
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 libstdc++6 numactl util-linux && rm -rf /var/lib/apt/lists/*
+COPY --from=build /build/bin/llama-server /build/bin/llama-cli /build/bin/llama-bench /build/bin/test-sandybridge /usr/local/bin/
+COPY LICENSE AUTHORS /usr/share/doc/ik-llama-legacy-xeon/
+ARG IK_XEON_REVISION=unknown
+LABEL org.opencontainers.image.source="https://github.com/MaxMicron/ik-llama-legacy-xeon" \
+      org.opencontainers.image.revision=$IK_XEON_REVISION \
+      org.opencontainers.image.licenses="MIT"
+ENV HOME=/tmp OMP_WAIT_POLICY=PASSIVE
+WORKDIR /tmp
+USER 99:100
+EXPOSE 8080
+ENTRYPOINT ["llama-server"]
+CMD ["-m", "/models/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", "-ngl", "0", "-c", "4096", "-np", "1", "-b", "128", "-ub", "64", "-t", "12", "-tb", "12", "--numa", "distribute", "--host", "0.0.0.0", "--port", "8080"]

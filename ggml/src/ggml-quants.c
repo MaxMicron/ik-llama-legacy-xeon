@@ -4225,7 +4225,7 @@ void ggml_vec_dot_q2_0_q8_0(int n, float * restrict s, size_t bs, const void * r
 }
 
 void ggml_vec_dot_q4_0_q8_0(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");
 #endif
     const int qk = QK8_0;
@@ -4710,7 +4710,7 @@ void ggml_vec_dot_q4_0_q8_0(int n, float * restrict s, size_t bs, const void * r
 }
 
 void ggml_vec_dot_q4_1_q8_1(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");
 #endif
     const int qk = QK8_1;
@@ -5000,7 +5000,7 @@ void ggml_vec_dot_q4_1_q8_1(int n, float * restrict s, size_t bs, const void * r
 }
 
 void ggml_vec_dot_q5_0_q8_0(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");
 #endif
     const int qk = QK8_0;
@@ -5358,7 +5358,7 @@ void ggml_vec_dot_q5_0_q8_0(int n, float * restrict s, size_t bs, const void * r
 }
 
 void ggml_vec_dot_q5_1_q8_1(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");
 #endif
     const int qk = QK8_1;
@@ -5735,7 +5735,7 @@ void ggml_vec_dot_q5_1_q8_1(int n, float * restrict s, size_t bs, const void * r
 }
 
 void ggml_vec_dot_q6_0_q8_0(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");
 #endif
     UNUSED(n);
@@ -5750,7 +5750,7 @@ void ggml_vec_dot_q6_0_q8_0(int n, float * restrict s, size_t bs, const void * r
 }
 
 void ggml_vec_dot_q8_0_q8_0(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");
 #endif
     const int qk = QK8_0;
@@ -12122,7 +12122,7 @@ void ggml_vec_dot_iq1_m_q8_K  (int n, float * restrict s, size_t bs, const void 
 }
 
 void ggml_vec_dot_iq4_nl_q8_0(int n, float * restrict s, size_t bs, const void * restrict vx, size_t bx, const void * restrict vy, size_t by, int nrc) {
-#if GGML_USE_IQK_MULMAT
+#if GGML_USE_IQK_MULMAT && !defined(GGML_SANDYBRIDGE)
     GGML_ABORT("fatal error");
 #endif
     assert(nrc == 1);

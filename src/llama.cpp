@@ -6301,6 +6301,12 @@ static int llama_model_load(const std::string & fname, llama_model & model, llam
             return -1;
         }
 #endif
+#if defined(GGML_SANDYBRIDGE)
+        if (params.repack_tensors) {
+            LLAMA_LOG_ERROR("%s: Sandy Bridge requires standard GGUF tensors. Remove --repack.\n", __func__);
+            return -1;
+        }
+#endif
         llama_model_loader ml(fname, params.ncmoe, params.use_mmap, params.check_tensors,
                 params.repack_tensors, params.use_thp, params.merge_qkv, params.merge_up_gate_exps,
                 params.defer_experts,
@@ -10833,7 +10839,12 @@ struct llama_context * llama_init_from_model(
     cparams.rope_cache       = params.rope_cache;
     cparams.graph_reuse      = params.graph_reuse;
     cparams.dsa              = params.dsa;
+#ifdef GGML_SANDYBRIDGE
+    // Build the explicit QSA score/mask graph. The fused scorer requires AVX2.
+    cparams.fused_idx_topk   = false;
+#else
     cparams.fused_idx_topk   = params.fused_idx_topk;
+#endif
     cparams.swa_compress     = params.swa_compress;
     cparams.force_experts_offload_device = params.force_experts_offload_device;
     cparams.dsv41_replay_keep = params.dsv41_replay_keep;
